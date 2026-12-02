@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Charemind - 自創作キャラタスク管理＆カフェ</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Yomogi&family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    :root {
+      --accent-color: #4f46e5;
+      --accent-soft: #eef2ff;
+      --app-font: 'Zen Maru Gothic', sans-serif;
+      --panel-alpha: 0.75;
+    }
+
+    body {
+      font-family: var(--app-font);
+      background-color: #f4f4f5;
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+      transition: background-image 0.25s ease;
+    }
+
+    .glass-panel {
+      background-color: rgba(255, 255, 255, var(--panel-alpha));
+      backdrop-filter: blur(8px);
+      transition: background-color 0.2s ease;
+    }
+
+    .accent-bg { background-color: var(--accent-color); }
+    .accent-text { color: var(--accent-color); }
+    .accent-soft-bg { background-color: var(--accent-soft); }
+    .accent-border { border-color: var(--accent-color); }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* お祝いポップアップアニメーション */
+    @keyframes popBounce {
+      0% { transform: scale(0.5) translateY(20px); opacity: 0; }
+      60% { transform: scale(1.08) translateY(-4px); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popBounce 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 砂時計のアニメーション */
+    @keyframes hourglassFlip {
+      0%, 85% { transform: rotate(0deg); }
+      100% { transform: rotate(180deg); }
+    }
+    @keyframes sandTopDrain {
+      0% { transform: scaleY(1); }
+      85% { transform: scaleY(0.1); }
+      100% { transform: scaleY(0.1); }
+    }
+    @keyframes sandBottomFill {
+      0% { transform: scaleY(0.1); }
+      85% { transform: scaleY(1); }
+      100% { transform: scaleY(1); }
+    }
+    @keyframes sandStream {
+      0%, 85% { opacity: 1; }
+      86%, 100% { opacity: 0; }
+    }
+    .hourglass-running .hg-body {
+      transform-origin: center;
+      animation: hourglassFlip 6s infinite ease-in-out;
+    }
+    .hourglass-running .hg-top {
+      transform-origin: 50% 48%;
+      animation: sandTopDrain 6s infinite linear;
+    }
+    .hourglass-running .hg-bottom {
+      transform-origin: 50% 88%;
+      animation: sandBottomFill 6s infinite linear;
+    }
+    .hourglass-running .hg-stream {
+      animation: sandStream 6s infinite linear;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center">
+
+  <div class="w-full max-w-md min-h-screen flex flex-col justify-between shadow-xl glass-panel relative">
+
+    <!-- ヘッダー＆キャラ切り替えバー -->
+    <header class="accent-bg text-white p-4 rounded-b-3xl shadow-md space-y-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <img id="header-avatar" src="https://api.dicebear.com/7.x/bottts/svg?seed=Charemind" alt="キャラアイコン" class="w-12 h-12 rounded-full bg-white object-cover border-2 border-white/70 shrink-0">
+          <div class="min-w-0 flex-1">
+            <h1 id="header-name" class="font-bold text-base truncate">パートナーキャラ</h1>
+            <p id="header-status" class="text-xs text-white/95 leading-snug line-clamp-2 transition-all">今日も一緒に進めようね</p>
+          </div>
+        </div>
+        <span id="header-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-white/20 shrink-0">待機中</span>
+      </div>
+
+      <!-- 登録済みキャラのワンタップ切り替え -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-1" id="char-switcher"></div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 p-4 overflow-y-auto pb-24 space-y-4">
+
+      <!-- ① タスク管理 -->
+      <section id="tab-tasks" class="tab-content active space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+            <i data-lucide="check-square" class="w-4 h-4 accent-text"></i>
+            今日のタスク
+          </h2>
+          <button onclick="syncGoogleCalendar()" class="text-xs px-2.5 py-1 rounded-full border border-gray-300 bg-white/85 text-gray-700 flex items-center gap-1">
+            <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+            カレンダー連携準備
+          </button>
+        </div>
+
+        <div class="bg-white/85 p-3 rounded-2xl border border-gray-200 space-y-2">
+          <input type="text" id="task-title" placeholder="やることを入力（例：現代文の読解1題）" class="w-full p-2.5 text-sm border border-gray-200 rounded-xl bg-white">
+          <div class="flex gap-2">
+            <input type="datetime-local" id="task-time" class="flex-1 p-2 text-xs border border-gray-200 rounded-xl bg-white">
+            <button onclick="addTask()" class="accent-bg text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              追加
+            </button>
+          </div>
+        </div>
+
+        <ul id="task-list" class="space-y-2"></ul>
+      </section>
+
+      <!-- ② 休憩チャット（砂時計アニメーション付き） -->
+      <section id="tab-chat" class="tab-content space-y-4">
+        <div class="bg-white/90 border border-gray-200 p-3.5 rounded-2xl flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <!-- 砂時計SVG -->
+            <div id="hourglass-wrap" class="w-11 h-11 rounded-2xl accent-soft-bg flex items-center justify-center shrink-0">
+              <svg class="hg-body w-7 h-7" viewBox="0 0 36 36" fill="none">
+                <!-- 枠 -->
+                <path d="M9 4H27M9 32H27M11 4C11 11 17 15 18 18C19 15 25 11 25 4M11 32C11 25 17 21 18 18C19 21 25 25 25 32" stroke="var(--accent-color)" stroke-width="2.2" stroke-linecap="round"/>
+                <!-- 上の砂 -->
+                <path class="hg-top" d="M13 8H23C22 12 19 15 18 16.5C17 15 14 12 13 8Z" fill="var(--accent-color)" opacity="0.75"/>
+                <!-- 落ちる砂 -->
+                <line class="hg-stream" x1="18" y1="17" x2="18" y2="29" stroke="var(--accent-color)" stroke-width="1.5" stroke-dasharray="2 2" opacity="0.3"/>
+                <!-- 下の砂 -->
+                <path class="hg-bottom" d="M12.5 30H23.5C22.5 26.5 19.5 25 18 24.5C16.5 25 13.5 26.5 12.5 30Z" fill="var(--accent-color)"/>
+              </svg>
+            </div>
+            <div>
+              <p class="text-xs text-gray-500 flex items-center gap-1">
+                <i data-lucide="coffee" class="w-3.5 h-3.5"></i>
+                休憩タイマー
+              </p>
+              <p id="timer-display" class="text-2xl font-mono font-bold text-gray-800">15:00</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <select id="break-minutes" class="border border-gray-200 rounded-xl px-2 py-1.5 text-sm bg-white">
+              <option value="5">5分</option>
+              <option value="15" selected>15分</option>
+              <option value="30">30分</option>
+            </select>
+            <button id="timer-btn" onclick="toggleTimer()" class="accent-bg text-white px-3.5 py-2 rounded-xl text-sm font-bold">
+              開始
+            </button>
+          </div>
+        </div>
+
+        <div id="chat-box" class="h-72 overflow-y-auto border border-gray-200 rounded-2xl p-3 bg-white/80 space-y-3 flex flex-col">
+          <div class="accent-soft-bg text-gray-800 p-3 rounded-2xl rounded-tl-none max-w-[82%] text-sm self-start">
+            休憩タイマーを始めたら、ここでおしゃべりしよう。
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <input type="text" id="chat-input" placeholder="休憩中におしゃべりする..." class="flex-1 border border-gray-200 rounded-xl p-2.5 text-sm bg-white" disabled>
+          <button id="chat-send-btn" onclick="sendMessage()" class="accent-bg text-white px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-40" disabled>
+            <i data-lucide="send" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <p id="chat-lock-msg" class="text-xs text-center text-gray-500">休憩タイマー開始中にメッセージを送れます</p>
+      </section>
+
+      <!-- ③ 診断テスト風「創作キャラ相関図」 -->
+      <section id="tab-relation" class="tab-content space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+            <i data-lucide="git-fork" class="w-4 h-4 accent-text"></i>
+            創作キャラ相関図
+          </h2>
+          <button onclick="startWizard()" class="accent-bg text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            質問形式で追加
+          </button>
+        </div>
+
+        <!-- 診断テスト風ウィザードカード -->
+        <div id="wizard-card" class="hidden bg-white/95 border-2 accent-border p-4 rounded-2xl shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <span id="wizard-step-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full accent-soft-bg accent-text">Q1 / 4</span>
+            <button onclick="closeWizard()" class="text-xs text-gray-400">閉じる</button>
+          </div>
+          <p id="wizard-question" class="font-bold text-sm text-gray-800"></p>
+          <div id="wizard-options" class="flex flex-wrap gap-1.5"></div>
+          <input type="text" id="wizard-input" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm bg-white" placeholder="ここに入力または上の選択肢をタップ">
+          <div class="flex justify-end gap-2 pt-1">
+            <button onclick="nextWizardStep()" class="accent-bg text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+              <span>次へ</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 相関図ビジュアルマップ -->
+        <div class="bg-white/90 border border-gray-200 rounded-2xl p-3 space-y-2">
+          <p class="text-xs font-bold text-gray-600 flex items-center gap-1">
+            <i data-lucide="network" class="w-3.5 h-3.5"></i>
+            相関図マップ（キャラと関係性）
+          </p>
+          <div class="w-full overflow-hidden rounded-xl bg-gray-50/90 border border-gray-100">
+            <svg id="relation-svg" viewBox="0 0 340 250" class="w-full h-60"></svg>
+          </div>
+        </div>
+
+        <!-- 関係性リスト -->
+        <div class="bg-white/90 border border-gray-200 rounded-2xl p-3 space-y-2">
+          <p class="text-xs font-bold text-gray-600">登録済みの関係性一覧</p>
+          <ul id="relation-list" class="space-y-1.5 text-xs"></ul>
+        </div>
+      </section>
+
+      <!-- ④ キャラ同士が日常会話する「カフェルーム」 -->
+      <section id="tab-cafe" class="tab-content space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+              <i data-lucide="cup-soda" class="w-4 h-4 accent-text"></i>
+              カフェルーム
+            </h2>
+            <p class="text-[11px] text-gray-500">相関図のキャラ同士の日常会話・途中参加もOK</p>
+          </div>
+          <button onclick="triggerCafeConversation()" class="accent-bg text-white text-xs px-3 py-2 rounded-xl font-bold flex items-center gap-1 shrink-0">
+            <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+            会話を始める
+          </button>
+        </div>
+
+        <!-- 参加メンバー選択 -->
+        <div class="bg-white/85 border border-gray-200 rounded-2xl p-2.5 flex items-center justify-between text-xs">
+          <span class="text-gray-600 font-bold">店内のメンバー：</span>
+          <span id="cafe-members-label" class="text-gray-800 truncate max-w-[65%]">全員</span>
+        </div>
+
+        <!-- カフェ会話ログ -->
+        <div id="cafe-box" class="h-80 overflow-y-auto border border-gray-200 rounded-2xl p-3 bg-white/85 space-y-3 flex flex-col">
+          <div class="text-xs text-center text-gray-400 my-auto">
+            「会話を始める」を押すと、キャラ同士が相関図の関係性をもとに日常会話を始めるよ。
+          </div>
+        </div>
+
+        <!-- ユーザーも会話に参加 -->
+        <div class="flex gap-2">
+          <input type="text" id="cafe-input" placeholder="会話に混ざる（例：何の話してるの？）" class="flex-1 border border-gray-200 rounded-xl p-2.5 text-sm bg-white">
+          <button onclick="joinCafeChat()" class="accent-bg text-white px-4 py-2 rounded-xl text-sm font-bold">
+            <i data-lucide="send" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </section>
+
+      <!-- ⑤ キャラカスタム -->
+      <section id="tab-char" class="tab-content space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+            <i data-lucide="user-plus" class="w-4 h-4 accent-text"></i>
+            キャラクター設定
+          </h2>
+          <button onclick="createNewCharacter()" class="text-xs px-3 py-1.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-bold flex items-center gap-1">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            新規追加
+          </button>
+        </div>
+
+        <div class="bg-white/90 p-3.5 rounded-2xl border border-gray-200 space-y-3">
+          <div>
+            <label class="text-xs font-bold text-gray-600">名前</label>
+            <input type="text" id="char-name" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1" placeholder="例：蒼">
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-bold text-gray-600 block">アイコン画像（端末から選択）</label>
+            <div class="flex items-center gap-3">
+              <img id="char-preview" src="https://api.dicebear.com/7.x/bottts/svg?seed=Charemind" alt="プレビュー" class="w-12 h-12 rounded-full object-cover border bg-white shrink-0">
+              <label class="flex-1 cursor-pointer border border-dashed border-gray-300 rounded-xl p-2 text-xs text-gray-600 bg-white flex items-center justify-center gap-1.5">
+                <i data-lucide="image" class="w-4 h-4"></i>
+                <span>写真・画像を選ぶ</span>
+                <input type="file" id="char-file-input" accept="image/*" class="hidden" onchange="handleAvatarFile(event)">
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-xs font-bold text-gray-600">一人称</label>
+              <input type="text" id="char-first-person" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1" placeholder="例：俺 / 私">
+            </div>
+            <div>
+              <label class="text-xs font-bold text-gray-600">あなたの呼び方</label>
+              <input type="text" id="char-user-call" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1" placeholder="例：お前 / 〇〇">
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-gray-600">性格・口調・背景設定</label>
+            <textarea id="char-persona" rows="3" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1" placeholder="例：落ち着いていて観察眼がある。淡々としているけれど気遣いがある。"></textarea>
+          </div>
+
+          <!-- ヘッダー通常セリフのカスタム -->
+          <div>
+            <label class="text-xs font-bold text-gray-600">ヘッダーの通常セリフ（「今日も一緒に進めようね」の枠）</label>
+            <input type="text" id="char-idle-quote" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1" placeholder="例：今日も一緒に進めようね">
+          </div>
+
+          <!-- タスク完了時の褒めセリフ設定（カスタム＆AI切り替え） -->
+          <div class="space-y-2 pt-1 border-t border-gray-100">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-bold text-gray-600">タスク完了時の褒めセリフ</label>
+              <select id="char-praise-mode" class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white">
+                <option value="custom">カスタムセリフを使う</option>
+                <option value="ai">AIに毎回褒めてもらう</option>
+              </select>
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="new-praise-line" class="flex-1 border border-gray-200 rounded-xl p-2 text-sm bg-white" placeholder="褒めセリフを追加（例：よく頑張ったな、えらいぞ）">
+              <button onclick="addPraiseLine()" class="accent-bg text-white px-3 rounded-xl text-xs font-bold">追加</button>
+            </div>
+            <ul id="praise-lines-list" class="space-y-1.5"></ul>
+          </div>
+
+          <!-- 通知カスタムセリフ -->
+          <div class="space-y-2 pt-1 border-t border-gray-100">
+            <label class="text-xs font-bold text-gray-600 block">通知カスタムセリフ（複数登録可）</label>
+            <div class="flex gap-2">
+              <input type="text" id="new-notify-line" class="flex-1 border border-gray-200 rounded-xl p-2 text-sm bg-white" placeholder="通知セリフを追加">
+              <button onclick="addNotifyLine()" class="accent-bg text-white px-3 rounded-xl text-xs font-bold">追加</button>
+            </div>
+            <ul id="notify-lines-list" class="space-y-1.5"></ul>
+          </div>
+
+          <div class="flex gap-2 pt-2">
+            <button onclick="saveCurrentCharacter()" class="flex-1 accent-bg text-white py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="check" class="w-4 h-4"></i>
+              このキャラクターを保存
+            </button>
+            <button onclick="deleteCurrentCharacter()" class="px-3 py-2.5 rounded-xl border border-red-200 text-red-600 text-xs font-bold bg-white">
+              削除
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ⑥ デザイン・壁紙・API設定 -->
+      <section id="tab-settings" class="tab-content space-y-4">
+        <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+          <i data-lucide="sliders" class="w-4 h-4 accent-text"></i>
+          デザイン・システム設定
+        </h2>
+
+        <div class="bg-white/90 p-3.5 rounded-2xl border border-gray-200 space-y-3">
+          <p class="text-xs font-bold text-gray-700">見た目・壁紙のカスタム</p>
+
+          <div>
+            <label class="text-xs text-gray-600">フォント</label>
+            <select id="setting-font" onchange="applyAppearance()" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white mt-1">
+              <option value="'Zen Maru Gothic', sans-serif">丸ゴシック（Zen Maru Gothic）</option>
+              <option value="'Shippori Mincho', serif">明朝体（Shippori Mincho）</option>
+              <option value="'Yomogi', cursive">手書き風（Yomogi）</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="text-xs text-gray-600">アクセントカラー</label>
+            <div class="flex gap-2 mt-1.5">
+              <button onclick="setAccent('#4f46e5', '#eef2ff')" class="w-7 h-7 rounded-full bg-indigo-600 border-2 border-white shadow"></button>
+              <button onclick="setAccent('#0f766e', '#f0fdfa')" class="w-7 h-7 rounded-full bg-teal-700 border-2 border-white shadow"></button>
+              <button onclick="setAccent('#be185d', '#fdf2f8')" class="w-7 h-7 rounded-full bg-pink-700 border-2 border-white shadow"></button>
+              <button onclick="setAccent('#9a3412', '#fff7ed')" class="w-7 h-7 rounded-full bg-orange-800 border-2 border-white shadow"></button>
+              <button onclick="setAccent('#334155', '#f8fafc')" class="w-7 h-7 rounded-full bg-slate-700 border-2 border-white shadow"></button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs text-gray-600 block">背景壁紙（端末から写真を選択）</label>
+            <div class="flex gap-2">
+              <label class="flex-1 cursor-pointer border border-dashed border-gray-300 rounded-xl p-2 text-xs text-gray-600 bg-white flex items-center justify-center gap-1.5">
+                <i data-lucide="wallpaper" class="w-4 h-4"></i>
+                <span>壁紙を選ぶ</span>
+                <input type="file" id="wallpaper-file-input" accept="image/*" class="hidden" onchange="handleWallpaperFile(event)">
+              </label>
+              <button onclick="clearWallpaper()" class="px-3 py-2 rounded-xl border border-gray-200 text-xs text-gray-600 bg-white">
+                解除
+              </button>
+            </div>
+          </div>
+
+          <!-- 背景パネルの不透明度スライダー -->
+          <div class="space-y-1 pt-1">
+            <div class="flex justify-between text-xs text-gray-600">
+              <span>背景パネルの白さ（壁紙の見えやすさ調整）</span>
+              <span id="alpha-label" class="font-bold">75%</span>
+            </div>
+            <input type="range" id="setting-alpha" min="15" max="95" value="75" oninput="updatePanelAlpha(this.value)" class="w-full accent-indigo-600">
+            <p class="text-[11px] text-gray-400">※数値を小さくすると壁紙がくっきり見えるよ！</p>
+          </div>
+        </div>
+
+        <div class="bg-white/90 p-3.5 rounded-2xl border border-gray-200 space-y-2">
+          <label class="text-xs font-bold text-gray-700">Gemini APIキー（AI会話・AI褒め言葉・カフェ用）</label>
+          <input type="password" id="gemini-api-key" class="w-full border border-gray-200 rounded-xl p-2 text-sm bg-white" placeholder="AIzaSy...">
+          <button onclick="saveSettings()" class="w-full accent-bg text-white py-2 rounded-xl text-sm font-bold">
+            APIキーを保存
+          </button>
+        </div>
+
+        <div class="bg-white/90 p-3.5 rounded-2xl border border-gray-200 space-y-2">
+          <p class="text-xs font-bold text-gray-700">通知テスト</p>
+          <button onclick="requestNotificationPermission()" class="w-full border border-gray-300 bg-white text-gray-800 py-2 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            通知許可＆カスタムセリフ送信テスト
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- タスク完了お祝いポップアップ -->
+    <div id="celebrate-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-6" onclick="closeCelebrateModal()">
+      <div class="animate-pop bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl border-2 accent-border space-y-3" onclick="event.stopPropagation()">
+        <div class="w-14 h-14 rounded-full accent-soft-bg mx-auto flex items-center justify-center">
+          <i data-lucide="party-popper" class="w-8 h-8 accent-text"></i>
+        </div>
+        <h3 class="font-bold text-lg text-gray-800">タスク達成！</h3>
+        <p id="celebrate-task-name" class="text-xs text-gray-500 font-bold"></p>
+        <div class="accent-soft-bg p-3 rounded-2xl text-sm text-gray-800 font-medium" id="celebrate-char-msg">
+          よく頑張ったね！えらいね！
+        </div>
+        <button onclick="closeCelebrateModal()" class="w-full accent-bg text-white py-2 rounded-xl text-xs font-bold">
+          ありがとう！
+        </button>
+      </div>
+    </div>
+
+    <!-- 保存完了などのトーストポップアップ -->
+    <div id="toast-popup" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-gray-900/90 text-white px-4 py-2.5 rounded-full text-xs font-bold shadow-lg flex items-center gap-2">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+      <span id="toast-text">保存しました</span>
+    </div>
+
+    <!-- 下部ナビゲーション（6タブ） -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-white/95 backdrop-blur border-t flex justify-around py-2 text-[10px] font-bold text-gray-500">
+      <button onclick="switchTab('tasks', this)" class="nav-btn accent-text flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="check-square" class="w-4 h-4"></i>
+        <span>タスク</span>
+      </button>
+      <button onclick="switchTab('chat', this)" class="nav-btn flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="coffee" class="w-4 h-4"></i>
+        <span>休憩</span>
+      </button>
+      <button onclick="switchTab('relation', this)" class="nav-btn flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="git-fork" class="w-4 h-4"></i>
+        <span>相関図</span>
+      </button>
+      <button onclick="switchTab('cafe', this)" class="nav-btn flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="cup-soda" class="w-4 h-4"></i>
+        <span>カフェ</span>
+      </button>
+      <button onclick="switchTab('char', this)" class="nav-btn flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="users" class="w-4 h-4"></i>
+        <span>キャラ</span>
+      </button>
+      <button onclick="switchTab('settings', this)" class="nav-btn flex flex-col items-center gap-0.5 p-1">
+        <i data-lucide="sliders" class="w-4 h-4"></i>
+        <span>設定</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <script>
+    const DEFAULT_AVATAR = 'https://api.dicebear.com/7.x/bottts/svg?seed=Charemind';
+
+    let characters = JSON.parse(localStorage.getItem('charemind_characters')) || [
+      {
+        id: 'char-1',
+        name: 'パートナーキャラ',
+        avatar: DEFAULT_AVATAR,
+        firstPerson: '私',
+        userCall: 'あなた',
+        persona: '落ち着いていて丁寧。やるべきことを整理して支えてくれる。',
+        idleQuote: '今日も一緒に進めようね',
+        praiseMode: 'custom',
+        praiseLines: ['頑張ったね！えらいね！', 'ひとつクリアできたね。その調子だよ！'],
+        notifyLines: ['時間になったよ。ひとつずつ進めよう。', '予定の時間だよ。無理のないペースでいこう。']
+      }
+    ];
+    let relations = JSON.parse(localStorage.getItem('charemind_relations')) || [];
+    let activeCharId = localStorage.getItem('charemind_active_char_id') || characters[0].id;
+
+    let draftNotifyLines = [];
+    let draftPraiseLines = [];
+    let draftAvatar = DEFAULT_AVATAR;
+
+    let tasks = JSON.parse(localStorage.getItem('charemind_tasks')) || [];
+    let geminiKey = localStorage.getItem('charemind_gemini_key') || '';
+    let appearance = JSON.parse(localStorage.getItem('charemind_appearance')) || {
+      font: "'Zen Maru Gothic', sans-serif",
+      accent: '#4f46e5',
+      accentSoft: '#eef2ff',
+      wallpaper: '',
+      panelAlpha: 75
+    };
+
+    function getActiveCharacter() {
+      return characters.find(c => c.id === activeCharId) || characters[0];
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast-popup');
+      document.getElementById('toast-text').innerText = message;
+      toast.classList.remove('hidden');
+      lucide.createIcons();
+      setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2400);
+    }
+
+    window.onload = () => {
+      lucide.createIcons();
+      document.getElementById('setting-font').value = appearance.font || "'Zen Maru Gothic', sans-serif";
+      document.getElementById('setting-alpha').value = appearance.panelAlpha ?? 75;
+      applyAppearance();
+      renderCharSwitcher();
+      loadCharacterIntoForm(getActiveCharacter());
+      updateHeader();
+      renderTasks();
+      renderRelationMap();
+      updateCafeMembersLabel();
+      document.getElementById('gemini-api-key').value = geminiKey;
+      setInterval(checkTaskAlarms, 60000);
+    };
+
+    function switchTab(tabName, el) {
+      document.querySelectorAll('.tab-content').forEach(sec => sec.classList.remove('active'));
+      document.getElementById('tab-' + tabName).classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('accent-text'));
+      if (el) el.classList.add('accent-text');
+      if (tabName === 'relation') renderRelationMap();
+      if (tabName === 'cafe') updateCafeMembersLabel();
+      lucide.createIcons();
+    }
+
+    // --- 見た目・透明度カスタム ---
+    function applyAppearance() {
+      const fontVal = document.getElementById('setting-font').value || appearance.font;
+      const alphaVal = appearance.panelAlpha ?? 75;
+      document.documentElement.style.setProperty('--app-font', fontVal);
+      document.documentElement.style.setProperty('--accent-color', appearance.accent);
+      document.documentElement.style.setProperty('--accent-soft', appearance.accentSoft);
+      document.documentElement.style.setProperty('--panel-alpha', (alphaVal / 100).toFixed(2));
+      document.getElementById('alpha-label').innerText = alphaVal + '%';
+
+      if (appearance.wallpaper) {
+        document.body.style.backgroundImage = `url(${appearance.wallpaper})`;
+      } else {
+        document.body.style.backgroundImage = 'none';
+      }
+      appearance.font = fontVal;
+      localStorage.setItem('charemind_appearance', JSON.stringify(appearance));
+    }
+
+    function updatePanelAlpha(val) {
+      appearance.panelAlpha = parseInt(val, 10);
+      applyAppearance();
+    }
+
+    function setAccent(color, soft) {
+      appearance.accent = color;
+      appearance.accentSoft = soft;
+      applyAppearance();
+      renderRelationMap();
+    }
+
+    function handleWallpaperFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        appearance.wallpaper = e.target.result;
+        applyAppearance();
+        showToast('背景壁紙を設定したよ！');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearWallpaper() {
+      appearance.wallpaper = '';
+      document.getElementById('wallpaper-file-input').value = '';
+      applyAppearance();
+      showToast('背景壁紙を解除したよ');
+    }
+
+    // --- 複数キャラ管理 ---
+    function renderCharSwitcher() {
+      const container = document.getElementById('char-switcher');
+      container.innerHTML = '';
+      characters.forEach(c => {
+        const isActive = c.id === activeCharId;
+        const btn = document.createElement('button');
+        btn.onclick = () => selectCharacter(c.id);
+        btn.className = `flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs shrink-0 transition ${
+          isActive ? 'bg-white text-gray-900 font-bold shadow-sm' : 'bg-white/20 text-white hover:bg-white/30'
+        }`;
+        btn.innerHTML = `<img src="${c.avatar || DEFAULT_AVATAR}" class="w-4 h-4 rounded-full object-cover bg-white"><span>${c.name}</span>`;
+        container.appendChild(btn);
+      });
+    }
+
+    function selectCharacter(id) {
+      activeCharId = id;
+      localStorage.setItem('charemind_active_char_id', activeCharId);
+      renderCharSwitcher();
+      loadCharacterIntoForm(getActiveCharacter());
+      updateHeader();
+    }
+
+    function loadCharacterIntoForm(charObj) {
+      document.getElementById('char-name').value = charObj.name || '';
+      document.getElementById('char-first-person').value = charObj.firstPerson || '';
+      document.getElementById('char-user-call').value = charObj.userCall || '';
+      document.getElementById('char-persona').value = charObj.persona || '';
+      document.getElementById('char-idle-quote').value = charObj.idleQuote || '今日も一緒に進めようね';
+      document.getElementById('char-praise-mode').value = charObj.praiseMode || 'custom';
+
+      draftAvatar = charObj.avatar || DEFAULT_AVATAR;
+      document.getElementById('char-preview').src = draftAvatar;
+      draftPraiseLines = Array.isArray(charObj.praiseLines) ? [...charObj.praiseLines] : [];
+      draftNotifyLines = Array.isArray(charObj.notifyLines) ? [...charObj.notifyLines] : [];
+      renderPraiseLines();
+      renderNotifyLines();
+    }
+
+    function handleAvatarFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        draftAvatar = e.target.result;
+        document.getElementById('char-preview').src = draftAvatar;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function addPraiseLine() {
+      const input = document.getElementById('new-praise-line');
+      const line = input.value.trim();
+      if (!line) return;
+      draftPraiseLines.push(line);
+      input.value = '';
+      renderPraiseLines();
+    }
+
+    function removePraiseLine(index) {
+      draftPraiseLines.splice(index, 1);
+      renderPraiseLines();
+    }
+
+    function renderPraiseLines() {
+      const ul = document.getElementById('praise-lines-list');
+      ul.innerHTML = '';
+      draftPraiseLines.forEach((line, idx) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between text-xs bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5';
+        li.innerHTML = `<span class="truncate pr-2">${line}</span><button onclick="removePraiseLine(${idx})" class="text-red-500 font-bold shrink-0">削除</button>`;
+        ul.appendChild(li);
+      });
+    }
+
+    function addNotifyLine() {
+      const input = document.getElementById('new-notify-line');
+      const line = input.value.trim();
+      if (!line) return;
+      draftNotifyLines.push(line);
+      input.value = '';
+      renderNotifyLines();
+    }
+
+    function removeNotifyLine(index) {
+      draftNotifyLines.splice(index, 1);
+      renderNotifyLines();
+    }
+
+    function renderNotifyLines() {
+      const ul = document.getElementById('notify-lines-list');
+      ul.innerHTML = '';
+      draftNotifyLines.forEach((line, idx) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between text-xs bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5';
+        li.innerHTML = `<span class="truncate pr-2">${line}</span><button onclick="removeNotifyLine(${idx})" class="text-red-500 font-bold shrink-0">削除</button>`;
+        ul.appendChild(li);
+      });
+    }
+
+    function createNewCharacter() {
+      const newId = 'char-' + Date.now();
+      const newChar = {
+        id: newId,
+        name: '新しいキャラ',
+        avatar: DEFAULT_AVATAR,
+        firstPerson: '私',
+        userCall: 'あなた',
+        persona: '',
+        idleQuote: '今日も一緒に進めようね',
+        praiseMode: 'custom',
+        praiseLines: ['頑張ったね！えらいね！'],
+        notifyLines: []
+      };
+      characters.push(newChar);
+      activeCharId = newId;
+      localStorage.setItem('charemind_characters', JSON.stringify(characters));
+      localStorage.setItem('charemind_active_char_id', activeCharId);
+      renderCharSwitcher();
+      loadCharacterIntoForm(newChar);
+      updateHeader();
+      showToast('新しいキャラ枠を作成したよ！');
+    }
+
+    function saveCurrentCharacter() {
+      const current = getActiveCharacter();
+      current.name = document.getElementById('char-name').value.trim() || '名前未設定';
+      current.avatar = draftAvatar || DEFAULT_AVATAR;
+      current.firstPerson = document.getElementById('char-first-person').value.trim();
+      current.userCall = document.getElementById('char-user-call').value.trim();
+      current.persona = document.getElementById('char-persona').value.trim();
+      current.idleQuote = document.getElementById('char-idle-quote').value.trim() || '今日も一緒に進めようね';
+      current.praiseMode = document.getElementById('char-praise-mode').value;
+      current.praiseLines = [...draftPraiseLines];
+      current.notifyLines = [...draftNotifyLines];
+
+      localStorage.setItem('charemind_characters', JSON.stringify(characters));
+      renderCharSwitcher();
+      updateHeader();
+      showToast(`「${current.name}」の設定を保存したよ！`);
+    }
+
+    function deleteCurrentCharacter() {
+      if (characters.length <= 1) {
+        showToast('最低1人はキャラクターを残してね');
+        return;
+      }
+      characters = characters.filter(c => c.id !== activeCharId);
+      relations = relations.filter(r => r.from !== activeCharId && r.to !== activeCharId);
+      activeCharId = characters[0].id;
+      localStorage.setItem('charemind_characters', JSON.stringify(characters));
+      localStorage.setItem('charemind_relations', JSON.stringify(relations));
+      localStorage.setItem('charemind_active_char_id', activeCharId);
+      renderCharSwitcher();
+      loadCharacterIntoForm(getActiveCharacter());
+      updateHeader();
+      showToast('キャラクターを削除したよ');
+    }
+
+    function updateHeader(overrideQuote) {
+      const c = getActiveCharacter();
+      document.getElementById('header-name').innerText = c.name;
+      document.getElementById('header-avatar').src = c.avatar || DEFAULT_AVATAR;
+      document.getElementById('header-status').innerText = overrideQuote || c.idleQuote || '今日も一緒に進めようね';
+    }
+
+    // --- タスク管理＆お祝いアニメーション＆褒めセリフ ---
+    function addTask() {
+      const title = document.getElementById('task-title').value.trim();
+      const time = document.getElementById('task-time').value;
+      if (!title) return;
+      tasks.push({ id: Date.now(), title, time, done: false, notified: false });
+      localStorage.setItem('charemind_tasks', JSON.stringify(tasks));
+      document.getElementById('task-title').value = '';
+      renderTasks();
+    }
+
+    async function toggleTask(id) {
+      let completedTask = null;
+      tasks = tasks.map(t => {
+        if (t.id === id) {
+          const nextDone = !t.done;
+          if (nextDone) completedTask = t;
+          return { ...t, done: nextDone };
+        }
+        return t;
+      });
+      localStorage.setItem('charemind_tasks', JSON.stringify(tasks));
+      renderTasks();
+
+      if (completedTask) {
+        await celebrateTaskCompletion(completedTask.title);
+      }
+    }
+
+    async function celebrateTaskCompletion(taskTitle) {
+      const c = getActiveCharacter();
+      let praiseMsg = '';
+
+      if (c.praiseMode === 'ai' && geminiKey) {
+        praiseMsg = await generateAIPraise(c, taskTitle);
+      }
+      if (!praiseMsg) {
+        if (c.praiseLines && c.praiseLines.length > 0) {
+          praiseMsg = c.praiseLines[Math.floor(Math.random() * c.praiseLines.length)];
+        } else {
+          const call = c.userCall ? `${c.userCall}、` : '';
+          praiseMsg = `${call}頑張ったね！えらいね！`;
+        }
+      }
+
+      // ヘッダーのセリフを褒めセリフに更新
+      updateHeader(praiseMsg);
+
+      // お祝いポップアップ表示
+      document.getElementById('celebrate-task-name').innerText = `「${taskTitle}」を完了！`;
+      document.getElementById('celebrate-char-msg').innerText = praiseMsg;
+      document.getElementById('celebrate-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeCelebrateModal() {
+      document.getElementById('celebrate-modal').classList.add('hidden');
+    }
+
+    async function generateAIPraise(c, taskTitle) {
+      const prompt = `あなたは「${c.name}」（一人称：${c.firstPerson || '私'}、相手の呼び方：${c.userCall || 'あなた'}、性格：${c.persona || '優しい'}）です。
+相手が「${taskTitle}」というタスクを終えました。キャラクターの口調で、1〜2文の短い褒め言葉をかけてください。`;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const data = await res.json();
+        return data.candidates[0].content.parts[0].text.trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function deleteTask(id) {
+      tasks = tasks.filter(t => t.id !== id);
+      localStorage.setItem('charemind_tasks', JSON.stringify(tasks));
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const list = document.getElementById('task-list');
+      list.innerHTML = '';
+      tasks.forEach(t => {
+        const li = document.createElement('li');
+        li.className = `flex items-center justify-between p-3 rounded-2xl border ${t.done ? 'bg-gray-100/80 text-gray-400' : 'bg-white/90 border-gray-200'}`;
+        li.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask(${t.id})" class="w-4 h-4 accent-indigo-600">
+            <div class="min-w-0">
+              <p class="text-sm font-bold truncate ${t.done ? 'line-through' : 'text-gray-800'}">${t.title}</p>
+              ${t.time ? `<p class="text-xs text-gray-500">${t.time.replace('T', ' ')}</p>` : ''}
+            </div>
+          </div>
+          <button onclick="deleteTask(${t.id})" class="text-xs text-red-500 shrink-0 ml-2">削除</button>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    // --- 休憩タイマー（砂時計アニメーション連動）＆チャット ---
+    let timerInterval = null;
+    let remainingSeconds = 0;
+
+    function toggleTimer() {
+      const btn = document.getElementById('timer-btn');
+      const input = document.getElementById('chat-input');
+      const sendBtn = document.getElementById('chat-send-btn');
+      const lockMsg = document.getElementById('chat-lock-msg');
+      const hgWrap = document.getElementById('hourglass-wrap');
+      const c = getActiveCharacter();
+
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        btn.innerText = '開始';
+        input.disabled = true;
+        sendBtn.disabled = true;
+        lockMsg.style.display = 'block';
+        hgWrap.classList.remove('hourglass-running');
+        document.getElementById('header-badge').innerText = '待機中';
+      } else {
+        const mins = parseInt(document.getElementById('break-minutes').value, 10);
+        remainingSeconds = mins * 60;
+        btn.innerText = '終了';
+        input.disabled = false;
+        sendBtn.disabled = false;
+        lockMsg.style.display = 'none';
+        hgWrap.classList.add('hourglass-running');
+        document.getElementById('header-badge').innerText = '休憩中';
+
+        const call = c.userCall ? `${c.userCall}、` : '';
+        appendChatMessage('char', `${call}お疲れさま。${mins}分だけゆっくり話そう。`);
+
+        timerInterval = setInterval(() => {
+          remainingSeconds--;
+          const m = String(Math.floor(remainingSeconds / 60)).padStart(2, '0');
+          const s = String(remainingSeconds % 60).padStart(2, '0');
+          document.getElementById('timer-display').innerText = `${m}:${s}`;
+
+          if (remainingSeconds <= 0) {
+            toggleTimer();
+            appendChatMessage('char', '休憩時間になったよ。次のことに戻ろうか。');
+            sendPushNotification(c.name, pickCustomNotifyLine('休憩終了'));
+          }
+        }, 1000);
+      }
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      appendChatMessage('user', text);
+      input.value = '';
+
+      if (!geminiKey) {
+        const c = getActiveCharacter();
+        appendChatMessage('char', `（テスト返答）「${text}」だね。設定タブでGemini APIキーを入れると、${c.name}の口調で返事ができるよ。`);
+      } else {
+        await callGeminiAPI(text);
+      }
+    }
+
+    async function callGeminiAPI(userMessage) {
+      const c = getActiveCharacter();
+      const systemPrompt = `あなたは「${c.name}」というキャラクターになりきって会話してください。
+一人称：${c.firstPerson || '私'}
+相手の呼び方：${c.userCall || 'あなた'}
+性格・口調・設定：${c.persona || '落ち着いていて親しみやすい'}
+今は休憩中の雑談です。キャラクターらしい自然な返答を2〜3文程度で返してください。`;
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: systemPrompt + '\n\nユーザー: ' + userMessage }] }] })
+        });
+        const data = await res.json();
+        appendChatMessage('char', data.candidates[0].content.parts[0].text);
+      } catch (e) {
+        appendChatMessage('char', '通信がうまくいかなかったみたい。APIキーを確認してみてね。');
+      }
+    }
+
+    function appendChatMessage(sender, text) {
+      const box = document.getElementById('chat-box');
+      const div = document.createElement('div');
+      div.className = sender === 'user'
+        ? 'accent-bg text-white p-3 rounded-2xl rounded-tr-none max-w-[82%] text-sm self-end'
+        : 'accent-soft-bg text-gray-800 p-3 rounded-2xl rounded-tl-none max-w-[82%] text-sm self-start';
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    // --- 第二弾①：診断テスト風「創作キャラ相関図」 ---
+    let wizardStep = 0;
+    let wizardDraft = { name: '', personality: '', targetCharId: '', relationLabel: '' };
+
+    function startWizard() {
+      wizardStep = 1;
+      wizardDraft = { name: '', personality: '', targetCharId: characters[0]?.id || '', relationLabel: '' };
+      document.getElementById('wizard-card').classList.remove('hidden');
+      renderWizardStep();
+    }
+
+    function closeWizard() {
+      document.getElementById('wizard-card').classList.add('hidden');
+    }
+
+    function renderWizardStep() {
+      const badge = document.getElementById('wizard-step-badge');
+      const qEl = document.getElementById('wizard-question');
+      const optsEl = document.getElementById('wizard-options');
+      const inputEl = document.getElementById('wizard-input');
+      optsEl.innerHTML = '';
+      inputEl.value = '';
+      inputEl.style.display = 'block';
+
+      if (wizardStep === 1) {
+        badge.innerText = 'Q1 / 4';
+        qEl.innerText = '新しく相関図に加える創作っ子の名前は？';
+        inputEl.placeholder = '名前を入力（例：シオン）';
+      } else if (wizardStep === 2) {
+        badge.innerText = 'Q2 / 4';
+        qEl.innerText = `「${wizardDraft.name}」はどんな性格？（選択肢タップ、なければ下に入力）`;
+        inputEl.placeholder = 'その他の性格・口調を自由記述';
+        const presets = ['クールで無口', '明るくてお調子者', '優しくて面倒見がいい', '少し毒舌な皮肉屋', '真面目で努力家', 'ミステリアス'];
+        presets.forEach(p => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'text-xs px-2.5 py-1.5 rounded-full border border-gray-300 bg-gray-50 hover:bg-gray-100';
+          b.innerText = p;
+          b.onclick = () => { inputEl.value = p; };
+          optsEl.appendChild(b);
+        });
+      } else if (wizardStep === 3) {
+        badge.innerText = 'Q3 / 4';
+        qEl.innerText = `「${wizardDraft.name}」は、どのキャラと関係がある？`;
+        inputEl.style.display = 'none';
+        characters.forEach(c => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `text-xs px-3 py-1.5 rounded-full border ${wizardDraft.targetCharId === c.id ? 'accent-bg text-white' : 'border-gray-300 bg-white'}`;
+          b.innerText = c.name;
+          b.onclick = () => {
+            wizardDraft.targetCharId = c.id;
+            renderWizardStep();
+          };
+          optsEl.appendChild(b);
+        });
+      } else if (wizardStep === 4) {
+        const target = characters.find(c => c.id === wizardDraft.targetCharId);
+        badge.innerText = 'Q4 / 4';
+        qEl.innerText = `「${wizardDraft.name}」と「${target ? target.name : '相手'}」はどんな関係？（なければ下に入力）`;
+        inputEl.placeholder = 'その他の関係性を入力';
+        const relPresets = ['幼馴染', '親友・相棒', 'ライバル・好敵手', '先輩と後輩', '主従関係', '腐れ縁', '兄弟・家族'];
+        relPresets.forEach(r => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'text-xs px-2.5 py-1.5 rounded-full border border-gray-300 bg-gray-50 hover:bg-gray-100';
+          b.innerText = r;
+          b.onclick = () => { inputEl.value = r; };
+          optsEl.appendChild(b);
+        });
+      }
+    }
+
+    function nextWizardStep() {
+      const val = document.getElementById('wizard-input').value.trim();
+      if (wizardStep === 1) {
+        if (!val) return showToast('名前を入力してね！');
+        wizardDraft.name = val;
+        wizardStep = 2;
+        renderWizardStep();
+      } else if (wizardStep === 2) {
+        wizardDraft.personality = val || 'マイペースで個性的';
+        wizardStep = 3;
+        renderWizardStep();
+      } else if (wizardStep === 3) {
+        if (!wizardDraft.targetCharId) wizardDraft.targetCharId = characters[0].id;
+        wizardStep = 4;
+        renderWizardStep();
+      } else if (wizardStep === 4) {
+        wizardDraft.relationLabel = val || '知り合い';
+        finishWizard();
+      }
+    }
+
+    function finishWizard() {
+      const newId = 'char-' + Date.now();
+      const newChar = {
+        id: newId,
+        name: wizardDraft.name,
+        avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(wizardDraft.name)}`,
+        firstPerson: '私',
+        userCall: 'あなた',
+        persona: wizardDraft.personality,
+        idleQuote: '今日も一緒に進めようね',
+        praiseMode: 'custom',
+        praiseLines: ['頑張ったね！えらいね！'],
+        notifyLines: []
+      };
+      characters.push(newChar);
+      relations.push({
+        id: 'rel-' + Date.now(),
+        from: newId,
+        to: wizardDraft.targetCharId,
+        label: wizardDraft.relationLabel
+      });
+
+      localStorage.setItem('charemind_characters', JSON.stringify(characters));
+      localStorage.setItem('charemind_relations', JSON.stringify(relations));
+
+      closeWizard();
+      renderCharSwitcher();
+      renderRelationMap();
+      updateCafeMembersLabel();
+      showToast(`「${newChar.name}」を相関図に追加したよ！`);
+    }
+
+    function deleteRelation(relId) {
+      relations = relations.filter(r => r.id !== relId);
+      localStorage.setItem('charemind_relations', JSON.stringify(relations));
+      renderRelationMap();
+    }
+
+    function renderRelationMap() {
+      const svg = document.getElementById('relation-svg');
+      const listEl = document.getElementById('relation-list');
+      svg.innerHTML = '';
+      listEl.innerHTML = '';
+
+      const cx = 170, cy = 125, radius = 82;
+      const positions = {};
+
+      characters.forEach((c, idx) => {
+        const angle = (2 * Math.PI * idx) / characters.length - Math.PI / 2;
+        positions[c.id] = {
+          x: characters.length === 1 ? cx : cx + radius * Math.cos(angle),
+          y: characters.length === 1 ? cy : cy + radius * Math.sin(angle),
+          char: c
+        };
+      });
+
+      // 関係線を描画
+      relations.forEach(r => {
+        const p1 = positions[r.from];
+        const p2 = positions[r.to];
+        if (!p1 || !p2) return;
+
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', p1.x);
+        line.setAttribute('y1', p1.y);
+        line.setAttribute('x2', p2.x);
+        line.setAttribute('y2', p2.y);
+        line.setAttribute('stroke', appearance.accent);
+        line.setAttribute('stroke-width', '2');
+        line.setAttribute('stroke-dasharray', '4 3');
+        svg.appendChild(line);
+
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', mx - 34);
+        rect.setAttribute('y', my - 10);
+        rect.setAttribute('width', '68');
+        rect.setAttribute('height', '18');
+        rect.setAttribute('rx', '9');
+        rect.setAttribute('fill', '#ffffff');
+        rect.setAttribute('stroke', appearance.accent);
+        rect.setAttribute('stroke-width', '1');
+        svg.appendChild(rect);
+
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('x', mx);
+        label.setAttribute('y', my + 3);
+        label.setAttribute('text-anchor', 'middle');
+        label.setAttribute('font-size', '9');
+        label.setAttribute('font-weight', 'bold');
+        label.setAttribute('fill', '#1f2937');
+        label.textContent = r.label;
+        svg.appendChild(label);
+
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between bg-gray-50 px-2.5 py-1.5 rounded-xl border border-gray-200';
+        li.innerHTML = `<span><b>${p1.char.name}</b> ⇔ <b>${p2.char.name}</b>（${r.label}）</span><button onclick="deleteRelation('${r.id}')" class="text-red-500 font-bold">削除</button>`;
+        listEl.appendChild(li);
+      });
+
+      if (relations.length === 0) {
+        listEl.innerHTML = '<li class="text-gray-400">まだ関係性が登録されていないよ。「質問形式で追加」から作ってみてね！</li>';
+      }
+
+      // キャラノードを描画
+      Object.values(positions).forEach(pos => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', pos.x);
+        circle.setAttribute('cy', pos.y);
+        circle.setAttribute('r', '22');
+        circle.setAttribute('fill', '#ffffff');
+        circle.setAttribute('stroke', appearance.accent);
+        circle.setAttribute('stroke-width', '2.5');
+        g.appendChild(circle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', pos.x);
+        text.setAttribute('y', pos.y + 4);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('font-size', '10');
+        text.setAttribute('font-weight', 'bold');
+        text.setAttribute('fill', '#111827');
+        text.textContent = pos.char.name.slice(0, 5);
+        g.appendChild(text);
+
+        svg.appendChild(g);
+      });
+    }
+
+    // --- 第二弾②：キャラ同士の日常会話「カフェルーム」 ---
+    let cafeHistory = [];
+
+    function updateCafeMembersLabel() {
+      const names = characters.map(c => c.name).join('・');
+      document.getElementById('cafe-members-label').innerText = names || 'なし';
+    }
+
+    async function triggerCafeConversation(userInterjection = '') {
+      const box = document.getElementById('cafe-box');
+      if (characters.length < 2) {
+        showToast('相関図やキャラ設定で2人以上登録すると会話できるよ！');
+        return;
+      }
+
+      if (cafeHistory.length === 0) box.innerHTML = '';
+
+      if (!geminiKey) {
+        const c1 = characters[0];
+        const c2 = characters[1];
+        const rel = relations.find(r => (r.from === c1.id && r.to === c2.id) || (r.from === c2.id && r.to === c1.id));
+        const relText = rel ? `（${rel.label}）` : '';
+        appendCafeBubble(c1, `${c2.name}、そっちの飲み物もう来た？${relText}`);
+        appendCafeBubble(c2, `ああ、今来たところだ。${c1.name}もゆっくりしていけよ。`);
+        if (userInterjection) {
+          appendCafeBubble(c1, `おっ、ちょうどいいところに来たな！一緒に座ろうぜ。`);
+        }
+        return;
+      }
+
+      const charProfiles = characters.map(c => `・${c.name}（一人称:${c.firstPerson || '私'} / 性格:${c.persona || '普通'}）`).join('\n');
+      const relProfiles = relations.map(r => {
+        const a = characters.find(c => c.id === r.from)?.name;
+        const b = characters.find(c => c.id === r.to)?.name;
+        return a && b ? `・${a}と${b}は「${r.label}」` : '';
+      }).filter(Boolean).join('\n');
+
+      const prompt = `以下の創作キャラクターたちがカフェで日常会話をしています。キャラクター同士の関係性を反映させて、3〜4往復の自然な短い掛け合いを作ってください。
+【キャラクター】
+${charProfiles}
+【関係性】
+${relProfiles || '特になし'}
+${userInterjection ? `【そこにユーザーが割り込んで言った一言】\n「${userInterjection}」（この発言にも反応して会話を続けてください）` : ''}
+
+出力は必ず以下の形式（1行に1発言、キャラ名: セリフ）だけで書いてください：
+キャラ名: セリフ`;
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const data = await res.json();
+        const text = data.candidates[0].content.parts[0].text;
+        const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+
+        lines.forEach(line => {
+          const sepIdx = line.indexOf(':') !== -1 ? line.indexOf(':') : line.indexOf('：');
+          if (sepIdx !== -1) {
+            const speakerName = line.slice(0, sepIdx).trim();
+            const msg = line.slice(sepIdx + 1).trim();
+            const matchedChar = characters.find(c => speakerName.includes(c.name)) || characters[0];
+            appendCafeBubble(matchedChar, msg);
+          }
+        });
+      } catch (e) {
+        showToast('カフェの会話生成で通信エラーが起きたよ');
+      }
+    }
+
+    async function joinCafeChat() {
+      const input = document.getElementById('cafe-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+
+      const box = document.getElementById('cafe-box');
+      if (cafeHistory.length === 0) box.innerHTML = '';
+
+      const div = document.createElement('div');
+      div.className = 'accent-bg text-white p-2.5 rounded-2xl rounded-tr-none max-w-[80%] text-xs self-end';
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      cafeHistory.push({ sender: 'user', text });
+
+      await triggerCafeConversation(text);
+    }
+
+    function appendCafeBubble(charObj, text) {
+      const box = document.getElementById('cafe-box');
+      const wrap = document.createElement('div');
+      wrap.className = 'flex items-start gap-2 max-w-[88%] self-start';
+      wrap.innerHTML = `
+        <img src="${charObj.avatar || DEFAULT_AVATAR}" class="w-7 h-7 rounded-full object-cover bg-white border shrink-0 mt-0.5">
+        <div>
+          <p class="text-[10px] font-bold text-gray-500 mb-0.5">${charObj.name}</p>
+          <div class="bg-gray-100 text-gray-800 p-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed">${text}</div>
+        </div>
+      `;
+      box.appendChild(wrap);
+      box.scrollTop = box.scrollHeight;
+      cafeHistory.push({ sender: charObj.name, text });
+    }
+
+    // --- 通知・設定 ---
+    function pickCustomNotifyLine(taskTitle) {
+      const c = getActiveCharacter();
+      if (c.notifyLines && c.notifyLines.length > 0) {
+        return c.notifyLines[Math.floor(Math.random() * c.notifyLines.length)];
+      }
+      const call = c.userCall ? `${c.userCall}、` : '';
+      return `${call}「${taskTitle}」の時間だよ。`;
+    }
+
+    function saveSettings() {
+      geminiKey = document.getElementById('gemini-api-key').value.trim();
+      localStorage.setItem('charemind_gemini_key', geminiKey);
+      showToast('APIキーを保存したよ！');
+    }
+
+    function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        showToast('このブラウザでは通知が使えないみたい');
+        return;
+      }
+      Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+          const c = getActiveCharacter();
+          sendPushNotification(c.name, pickCustomNotifyLine('テスト予定'));
+        } else {
+          showToast('通知が許可されていないよ');
+        }
+      });
+    }
+
+    function sendPushNotification(title, body) {
+      if (Notification.permission === 'granted') {
+        const c = getActiveCharacter();
+        new Notification(title, { body, icon: c.avatar || DEFAULT_AVATAR });
+      }
+    }
+
+    function checkTaskAlarms() {
+      const now = new Date();
+      const c = getActiveCharacter();
+      tasks.forEach(t => {
+        if (!t.done && !t.notified && t.time && now >= new Date(t.time)) {
+          t.notified = true;
+          localStorage.setItem('charemind_tasks', JSON.stringify(tasks));
+          sendPushNotification(c.name, pickCustomNotifyLine(t.title));
+        }
+      });
+    }
+
+    function syncGoogleCalendar() {
+      showToast('Google Calendar API連携は次で組み込もう！');
+    }
+  </script>
+</body>
+</html>
